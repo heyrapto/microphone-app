@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["MicPassthroughModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.micpassthrough.MicPassthroughModule"]
+  }
+}

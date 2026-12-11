@@ -1,0 +1,7 @@
+{
+  "name": "mic-passthrough",
+  "version": "1.0.0",
+  "description": "Local Expo module for low-latency phone mic to Bluetooth speaker passthrough",
+  "main": "index.ts",
+  "license": "MIT"
+}
