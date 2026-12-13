@@ -146,6 +146,14 @@ class MicPassthroughModule : Module(), PassthroughListener {
       return@AsyncFunction true
     }
 
+    AsyncFunction("openBluetoothSettings") {
+      val intent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      reactContext.startActivity(intent)
+      return@AsyncFunction true
+    }
+
     View(RoutePickerStubView::class) {
       Prop("tintColor") { _: RoutePickerStubView, _: Int? -> }
       Prop("activeTintColor") { _: RoutePickerStubView, _: Int? -> }

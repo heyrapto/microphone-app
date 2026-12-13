@@ -109,6 +109,10 @@ public final class MicPassthroughModule: Module, IOSPassthroughListener {
       }
     }
 
+    AsyncFunction("openBluetoothSettings") { () -> Bool in
+      return false
+    }
+
     View(RoutePickerView.self) {
       Prop("tintColor") { (view: RoutePickerView, color: UIColor?) in
         view.setTintColor(color)

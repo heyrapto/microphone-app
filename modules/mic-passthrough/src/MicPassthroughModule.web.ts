@@ -61,6 +61,11 @@ class MicPassthroughWebModule extends NativeModule<MicPassthroughEvents> {
   async openAppSettings(): Promise<boolean> {
     return false;
   }
+  async openBluetoothSettings(): Promise<boolean> {
+    return false;
+  }
 }
+
+export const isNativeModuleAvailable = false;
 
 export default registerWebModule(MicPassthroughWebModule, 'MicPassthrough');

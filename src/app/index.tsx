@@ -1,364 +1,488 @@
-import { Slider } from '@expo/ui/community/slider';
+import { useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { LevelMeter } from '@/components/mic/LevelMeter';
+import { AmbientGlow } from '@/components/mic/AmbientGlow';
+import { BluetoothPromptModal } from '@/components/mic/BluetoothPromptModal';
+import { GainSheetModal } from '@/components/mic/GainSheetModal';
 import { MicButton } from '@/components/mic/MicButton';
-import { OutputSelector } from '@/components/mic/OutputSelector';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { PermissionModal } from '@/components/mic/PermissionModal';
+import { VoiceWaveform } from '@/components/mic/VoiceWaveform';
 import { useAudioStream } from '@/hooks/use-audio-stream';
-import { useTheme } from '@/hooks/use-theme';
-import type { PassthroughStatus } from '@/native/MicPassthrough';
 
-function getStatusMeta(status: PassthroughStatus) {
-  switch (status) {
-    case 'live':
-      return { label: 'LIVE', color: '#16A34A', bg: 'rgba(22, 163, 74, 0.16)' };
-    case 'connecting':
-      return { label: 'CONNECTING', color: '#D97706', bg: 'rgba(217, 119, 6, 0.16)' };
-    case 'disconnected':
-      return { label: 'DISCONNECTED', color: '#F59E0B', bg: 'rgba(245, 158, 11, 0.16)' };
-    case 'error':
-      return { label: 'ERROR', color: '#DC2626', bg: 'rgba(220, 38, 38, 0.16)' };
-    default:
-      return { label: 'IDLE', color: '#6B7280', bg: 'rgba(107, 114, 128, 0.16)' };
-  }
+function formatTimer(totalSeconds: number): string {
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = totalSeconds % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-export default function MicHomeScreen() {
-  const safeAreaInsets = useSafeAreaInsets();
-  const theme = useTheme();
+export default function MicStageScreen() {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
   const {
+    isNativeAvailable,
     status,
     statusReason,
     errorMessage,
     gain,
+    muted,
+    elapsedSeconds,
     level,
     peakDb,
     clipping,
     feedbackWarning,
-    devices,
     activeDevice,
-    selectedDeviceId,
-    capabilities,
-    latencyEstimateMs,
-    noiseSuppression,
-    echoCancellation,
-    highPassEnabled,
+    hasBluetoothConnected,
+    hasExternalAudioConnected,
     hasMicrophonePermission,
     permanentlyDenied,
     requestPermissions,
     openSettings,
-    toggle,
+    openBluetoothSettings,
+    start,
+    stop,
+    toggleMute,
     setGain,
-    setNoiseSuppression,
-    setEchoCancellation,
-    setHighPassEnabled,
-    selectOutputDevice,
     refreshDevices,
   } = useAudioStream();
 
-  const statusMeta = getStatusMeta(status);
-  const isLive = status === 'live';
+  const [showBluetoothModal, setShowBluetoothModal] = useState(false);
+  const [showGainSheet, setShowGainSheet] = useState(false);
+  const [showPermissionModal, setShowPermissionModal] = useState(false);
 
-  const containerPadding = {
-    paddingTop: Platform.OS === 'web' ? Spacing.six : safeAreaInsets.top + Spacing.three,
-    paddingBottom: safeAreaInsets.bottom + BottomTabInset + Spacing.four,
+  const isLive = status === 'live';
+  const isConnecting = status === 'connecting';
+
+  const handleMicPress = async () => {
+    if (Platform.OS === 'web') return;
+
+    if (!isNativeAvailable) {
+      Alert.alert(
+        'Development Build Required',
+        'Expo Go only bundles standard Expo modules and cannot load custom Swift/Kotlin Bluetooth audio.\n\nBuild the development client on your iPhone with:\n• npx expo run:ios --device\n• or npx eas-cli@latest build --profile development --platform ios'
+      );
+      return;
+    }
+
+    if (isLive || isConnecting) {
+      await stop();
+      return;
+    }
+
+    // 1. Ensure microphone permission first
+    if (!hasMicrophonePermission) {
+      if (permanentlyDenied) {
+        setShowPermissionModal(true);
+        return;
+      }
+      const granted = await requestPermissions();
+      if (!granted) {
+        setShowPermissionModal(true);
+        return;
+      }
+    }
+
+    // 2. Refresh devices and check if Bluetooth / external speaker is connected
+    const latestDevices = await refreshDevices();
+    const externalReady =
+      hasExternalAudioConnected ||
+      latestDevices.some(
+        (d) => d.isBluetooth || d.type === 'wired' || d.type === 'usb' || d.type === 'airplay'
+      );
+
+    if (!externalReady) {
+      setShowBluetoothModal(true);
+      return;
+    }
+
+    // 3. Bluetooth already connected -> start immediately
+    await start();
   };
 
-  return (
-    <ThemedView style={styles.root}>
-      <ScrollView
-        contentContainerStyle={[styles.scrollContent, containerPadding]}
-        showsVerticalScrollIndicator={false}>
-        <View style={styles.column}>
-          {/* Header */}
-          <View style={styles.header}>
-            <View style={styles.headerTitleCol}>
-              <ThemedText type="subtitle">Live Mic</ThemedText>
-              <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-                {activeDevice ? `Out: ${activeDevice.name}` : 'No output selected'}
-                {isLive && latencyEstimateMs != null
-                  ? ` • ~${Math.round(latencyEstimateMs)} ms app`
-                  : ''}
-              </ThemedText>
-            </View>
-            <View style={[styles.statusBadge, { backgroundColor: statusMeta.bg }]}>
-              <View style={[styles.statusDot, { backgroundColor: statusMeta.color }]} />
-              <Text style={[styles.statusText, { color: statusMeta.color }]}>
-                {statusMeta.label}
-              </Text>
-            </View>
-          </View>
+  const handleStartFromBluetoothModal = async () => {
+    setShowBluetoothModal(false);
+    await start();
+  };
 
-          {/* Alert / Feedback Banner */}
-          {(feedbackWarning || errorMessage || statusReason) && (
+  const handleRequestPermissionFromModal = async () => {
+    const granted = await requestPermissions();
+    if (granted) {
+      setShowPermissionModal(false);
+      const latestDevices = await refreshDevices();
+      const externalReady = latestDevices.some(
+        (d) => d.isBluetooth || d.type === 'wired' || d.type === 'usb' || d.type === 'airplay'
+      );
+      if (!externalReady) {
+        setShowBluetoothModal(true);
+      } else {
+        await start();
+      }
+    }
+  };
+
+  const alertText = !isNativeAvailable
+    ? 'Expo Go preview only — build the Development Client (npx expo run:ios --device or EAS Build) for live Bluetooth mic audio.'
+    : feedbackWarning
+      ? 'Feedback risk — lower gain or move away from speaker'
+      : errorMessage ?? statusReason;
+
+  const speakerLabel = hasBluetoothConnected
+    ? activeDevice?.name ?? 'Bluetooth Connected'
+    : activeDevice?.type === 'wired' || activeDevice?.type === 'usb'
+      ? activeDevice.name
+      : 'Connect Speaker';
+
+  return (
+    <View style={styles.root}>
+      <AmbientGlow isLive={isLive} isMuted={muted} level={level} />
+
+      <View
+        style={[
+          styles.safeContainer,
+          {
+            paddingTop: insets.top + 12,
+            paddingBottom: Math.max(insets.bottom, 16) + 18,
+          },
+        ]}>
+        {/* Minimal Top Bar */}
+        <View style={styles.topBar}>
+          <Pressable
+            onPress={() => setShowBluetoothModal(true)}
+            style={({ pressed }) => [styles.outputPill, pressed && styles.pressed]}>
             <View
               style={[
-                styles.alertBanner,
+                styles.btDot,
                 {
-                  backgroundColor:
-                    feedbackWarning || status === 'error'
-                      ? 'rgba(220, 38, 38, 0.14)'
-                      : 'rgba(245, 158, 11, 0.14)',
-                  borderColor:
-                    feedbackWarning || status === 'error' ? '#DC2626' : '#F59E0B',
+                  backgroundColor: hasBluetoothConnected
+                    ? '#22C55E'
+                    : hasExternalAudioConnected
+                      ? '#38BDF8'
+                      : 'rgba(255, 255, 255, 0.35)',
                 },
+              ]}
+            />
+            <SymbolView
+              name={{
+                ios: 'dot.radiowaves.left.and.right',
+                android: 'bluetooth_audio',
+                web: 'bluetooth',
+              }}
+              size={15}
+              tintColor="#FFFFFF"
+            />
+            <Text style={styles.outputPillText} numberOfLines={1}>
+              {speakerLabel}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open settings"
+            onPress={() => router.push('/settings')}
+            style={({ pressed }) => [styles.circleBtn, pressed && styles.pressed]}>
+            <SymbolView
+              name={{ ios: 'ellipsis', android: 'more_vert', web: 'settings' }}
+              size={20}
+              tintColor="#FFFFFF"
+            />
+          </Pressable>
+        </View>
+
+        {/* Center Stage: Reactive Waveform + Timer */}
+        <View style={styles.centerStage}>
+          <VoiceWaveform isLive={isLive} isMuted={muted} level={level} />
+
+          <View style={styles.statusBlock}>
+            <Text style={styles.timerText}>
+              {isLive ? formatTimer(elapsedSeconds) : isConnecting ? '••:••' : '00:00'}
+            </Text>
+
+            <Text style={styles.statusSubtitle} numberOfLines={1}>
+              {isLive
+                ? muted
+                  ? 'Muted — tap mic icon to resume'
+                  : `Live on ${activeDevice?.name ?? 'Speaker'}`
+                : isConnecting
+                  ? 'Connecting audio stream...'
+                  : hasBluetoothConnected
+                    ? `Ready • ${activeDevice?.name ?? 'Bluetooth'}`
+                    : 'Tap mic to start'}
+            </Text>
+
+            <Pressable
+              onPress={() => setShowGainSheet(true)}
+              style={({ pressed }) => [styles.gainPill, pressed && styles.pressed]}>
+              <SymbolView
+                name={{ ios: 'speaker.wave.2.fill', android: 'volume_up', web: 'volume_up' }}
+                size={13}
+                tintColor="rgba(255, 255, 255, 0.78)"
+              />
+              <Text style={styles.gainPillText}>Gain {gain.toFixed(1)}x</Text>
+            </Pressable>
+
+            {alertText && (
+              <View style={styles.alertPill}>
+                <SymbolView
+                  name={{
+                    ios: 'exclamationmark.triangle.fill',
+                    android: 'warning',
+                    web: 'warning',
+                  }}
+                  size={13}
+                  tintColor="#FCA5A5"
+                />
+                <Text style={styles.alertPillText} numberOfLines={2}>
+                  {alertText}
+                </Text>
+              </View>
+            )}
+          </View>
+        </View>
+
+        {/* Bottom Dock */}
+        <View style={styles.bottomDock}>
+          {isLive ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={muted ? 'Unmute microphone' : 'Mute microphone'}
+              onPress={toggleMute}
+              style={({ pressed }) => [
+                styles.dockCircleBtn,
+                muted && styles.dockCircleActive,
+                pressed && styles.pressed,
               ]}>
               <SymbolView
-                name={{ ios: 'exclamationmark.triangle.fill', android: 'warning', web: 'warning' }}
-                size={18}
-                tintColor={feedbackWarning || status === 'error' ? '#EF4444' : '#F59E0B'}
+                name={
+                  muted
+                    ? { ios: 'mic.fill', android: 'mic', web: 'mic' }
+                    : { ios: 'pause.fill', android: 'pause', web: 'pause' }
+                }
+                size={21}
+                tintColor="#FFFFFF"
               />
-              <ThemedText type="small" style={styles.alertText}>
-                {feedbackWarning
-                  ? 'Feedback risk detected! Lower gain or move the phone away from the speaker.'
-                  : errorMessage ?? statusReason}
-              </ThemedText>
-            </View>
-          )}
-
-          {!feedbackWarning && !errorMessage && !statusReason && (
-            <ThemedView type="backgroundElement" style={styles.tipBanner}>
+            </Pressable>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Adjust gain"
+              onPress={() => setShowGainSheet(true)}
+              style={({ pressed }) => [styles.dockCircleBtn, pressed && styles.pressed]}>
               <SymbolView
-                name={{ ios: 'info.circle', android: 'info', web: 'info' }}
-                size={16}
-                tintColor={theme.textSecondary}
+                name={{ ios: 'slider.horizontal.3', android: 'tune', web: 'tune' }}
+                size={21}
+                tintColor="#FFFFFF"
               />
-              <ThemedText type="small" themeColor="textSecondary" style={styles.alertText}>
-                Keep the phone away from the speaker to avoid feedback.
-              </ThemedText>
-            </ThemedView>
+            </Pressable>
           )}
 
-          {/* Permission Gate */}
-          {!hasMicrophonePermission && Platform.OS !== 'web' && (
-            <ThemedView type="backgroundElement" style={styles.permissionCard}>
-              <ThemedText type="smallBold">Microphone Access Needed</ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
-                {permanentlyDenied
-                  ? 'Microphone permission was denied. Enable it in System Settings to stream your voice.'
-                  : 'Allow microphone access (and Bluetooth/Notifications on Android) to stream audio to your speaker.'}
-              </ThemedText>
-              <Pressable
-                onPress={permanentlyDenied ? openSettings : requestPermissions}
-                style={({ pressed }) => [styles.permButton, pressed && { opacity: 0.85 }]}>
-                <Text style={styles.permButtonText}>
-                  {permanentlyDenied ? 'Open System Settings' : 'Grant Permissions'}
-                </Text>
-              </Pressable>
-            </ThemedView>
-          )}
-
-          {/* Main Start/Stop Button */}
           <MicButton
             status={status}
             level={level}
+            isMuted={muted}
             disabled={Platform.OS === 'web'}
-            onPress={toggle}
+            onPress={handleMicPress}
           />
 
-          {/* Gain + Live Input Meter */}
-          <ThemedView type="backgroundElement" style={styles.card}>
-            <LevelMeter level={level} peakDb={peakDb} clipping={clipping} isLive={isLive} />
-
-            <View style={styles.divider} />
-
-            <View style={styles.gainHeader}>
-              <ThemedText type="smallBold" themeColor="textSecondary">
-                MIC GAIN
-              </ThemedText>
-              <Pressable onPress={() => setGain(1.0)} hitSlop={8}>
-                <ThemedText type="smallBold" style={styles.gainValue}>
-                  {gain.toFixed(2)}x (tap to reset)
-                </ThemedText>
-              </Pressable>
-            </View>
-
-            <Slider
-              value={gain}
-              minimumValue={0.2}
-              maximumValue={4.0}
-              step={0.05}
-              minimumTrackTintColor="#2563EB"
-              maximumTrackTintColor={theme.backgroundSelected}
-              onValueChange={setGain}
-            />
-          </ThemedView>
-
-          {/* Output Speaker Picker */}
-          <OutputSelector
-            devices={devices}
-            activeDevice={activeDevice}
-            selectedDeviceId={selectedDeviceId}
-            onSelectDevice={selectOutputDevice}
-            onRefresh={refreshDevices}
-          />
-
-          {/* Audio Processing Toggles */}
-          <ThemedView type="backgroundElement" style={styles.card}>
-            <ThemedText type="smallBold" themeColor="textSecondary">
-              AUDIO PROCESSING
-            </ThemedText>
-
-            {capabilities.supportsNoiseSuppression && (
-              <View style={styles.toggleRow}>
-                <View style={styles.toggleCopy}>
-                  <ThemedText type="default">Noise Suppression</ThemedText>
-                  <ThemedText type="small" themeColor="textSecondary">
-                    Reduces room hiss between phrases
-                  </ThemedText>
-                </View>
-                <Switch
-                  value={noiseSuppression}
-                  onValueChange={setNoiseSuppression}
-                  trackColor={{ false: theme.backgroundSelected, true: '#2563EB' }}
-                />
-              </View>
-            )}
-
-            {capabilities.supportsEchoCancellation && (
-              <View style={styles.toggleRow}>
-                <View style={styles.toggleCopy}>
-                  <ThemedText type="default">Echo Cancellation</ThemedText>
-                  <ThemedText type="small" themeColor="textSecondary">
-                    Helps reduce speaker echo pickup
-                  </ThemedText>
-                </View>
-                <Switch
-                  value={echoCancellation}
-                  onValueChange={setEchoCancellation}
-                  trackColor={{ false: theme.backgroundSelected, true: '#2563EB' }}
-                />
-              </View>
-            )}
-
-            <View style={styles.toggleRow}>
-              <View style={styles.toggleCopy}>
-                <ThemedText type="default">90 Hz Low-Cut Filter</ThemedText>
-                <ThemedText type="small" themeColor="textSecondary">
-                  Cuts handling thumps and wind rumble
-                </ThemedText>
-              </View>
-              <Switch
-                value={highPassEnabled}
-                onValueChange={setHighPassEnabled}
-                trackColor={{ false: theme.backgroundSelected, true: '#2563EB' }}
+          {isLive || isConnecting ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Stop live stream"
+              onPress={stop}
+              style={({ pressed }) => [styles.dockCircleBtn, pressed && styles.pressed]}>
+              <SymbolView
+                name={{ ios: 'xmark', android: 'close', web: 'close' }}
+                size={20}
+                tintColor="#FFFFFF"
               />
-            </View>
-          </ThemedView>
+            </Pressable>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Output speaker"
+              onPress={() => setShowBluetoothModal(true)}
+              style={({ pressed }) => [styles.dockCircleBtn, pressed && styles.pressed]}>
+              <SymbolView
+                name={{
+                  ios: 'airplayaudio',
+                  android: 'bluetooth_audio',
+                  web: 'bluetooth',
+                }}
+                size={21}
+                tintColor="#FFFFFF"
+              />
+            </Pressable>
+          )}
         </View>
-      </ScrollView>
-    </ThemedView>
+      </View>
+
+      {/* Modals */}
+      <BluetoothPromptModal
+        visible={showBluetoothModal}
+        hasBluetoothConnected={hasBluetoothConnected}
+        activeDevice={activeDevice}
+        onConnectBluetoothAndroid={openBluetoothSettings}
+        onRefreshDevices={() => {
+          void refreshDevices();
+        }}
+        onStartNow={handleStartFromBluetoothModal}
+        onClose={() => setShowBluetoothModal(false)}
+      />
+
+      <GainSheetModal
+        visible={showGainSheet}
+        gain={gain}
+        level={level}
+        peakDb={peakDb}
+        clipping={clipping}
+        isLive={isLive}
+        onChangeGain={setGain}
+        onClose={() => setShowGainSheet(false)}
+      />
+
+      <PermissionModal
+        visible={showPermissionModal}
+        permanentlyDenied={permanentlyDenied}
+        onRequest={handleRequestPermissionFromModal}
+        onOpenSettings={openSettings}
+        onClose={() => setShowPermissionModal(false)}
+      />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+    backgroundColor: '#05050A',
   },
-  scrollContent: {
-    paddingHorizontal: Spacing.three,
-    alignItems: 'center',
+  safeContainer: {
+    flex: 1,
+    paddingHorizontal: 22,
+    justifyContent: 'space-between',
   },
-  column: {
-    width: '100%',
-    maxWidth: MaxContentWidth,
-    gap: Spacing.three,
-  },
-  header: {
+  topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: Spacing.two,
+    gap: 12,
   },
-  headerTitleCol: {
-    flex: 1,
-  },
-  statusBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-  },
-  statusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  statusText: {
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 0.7,
-  },
-  alertBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    borderRadius: 14,
-    borderWidth: 1,
-  },
-  tipBanner: {
+  outputPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 12,
+    maxWidth: '75%',
+    paddingHorizontal: 14,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
   },
-  alertText: {
-    flex: 1,
+  btDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
   },
-  permissionCard: {
-    borderRadius: 16,
-    padding: 16,
-    gap: 10,
-  },
-  permButton: {
-    backgroundColor: '#2563EB',
-    paddingVertical: 12,
-    borderRadius: 12,
-    alignItems: 'center',
-    marginTop: 4,
-  },
-  permButtonText: {
+  outputPillText: {
     color: '#FFFFFF',
-    fontWeight: '700',
-    fontSize: 15,
+    fontSize: 13,
+    fontWeight: '600',
+    flexShrink: 1,
   },
-  card: {
-    borderRadius: 18,
-    padding: 16,
-    gap: 12,
-  },
-  divider: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(128, 128, 128, 0.25)',
-    marginVertical: 2,
-  },
-  gainHeader: {
-    flexDirection: 'row',
+  circleBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'center',
   },
-  gainValue: {
-    color: '#3B82F6',
-  },
-  toggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  toggleCopy: {
+  centerStage: {
     flex: 1,
-    gap: 2,
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 20,
+  },
+  statusBlock: {
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+  },
+  timerText: {
+    color: 'rgba(255, 255, 255, 0.92)',
+    fontSize: 34,
+    fontWeight: '300',
+    letterSpacing: 1.5,
+    fontVariant: ['tabular-nums'],
+  },
+  statusSubtitle: {
+    color: 'rgba(255, 255, 255, 0.58)',
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  gainPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.07)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  gainPillText: {
+    color: 'rgba(255, 255, 255, 0.8)',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  alertPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    marginTop: 4,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 14,
+    backgroundColor: 'rgba(239, 68, 68, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(248, 113, 113, 0.35)',
+    maxWidth: 320,
+  },
+  alertPillText: {
+    color: '#FECACA',
+    fontSize: 12,
+    fontWeight: '500',
+    flexShrink: 1,
+    textAlign: 'center',
+  },
+  bottomDock: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 8,
+  },
+  dockCircleBtn: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dockCircleActive: {
+    backgroundColor: 'rgba(239, 68, 68, 0.28)',
+    borderColor: 'rgba(248, 113, 113, 0.5)',
+  },
+  pressed: {
+    opacity: 0.72,
+    transform: [{ scale: 0.96 }],
   },
 });

@@ -1,4 +1,8 @@
-export { default, RoutePickerView } from '../../modules/mic-passthrough';
+export {
+  default,
+  isNativeModuleAvailable,
+  RoutePickerView,
+} from '../../modules/mic-passthrough';
 export type {
   AudioCapabilities,
   BufferPreset,

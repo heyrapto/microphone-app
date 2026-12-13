@@ -1,8 +1,5 @@
 import { StyleSheet, Text, View } from 'react-native';
 
-import { ThemedText } from '@/components/themed-text';
-import { useTheme } from '@/hooks/use-theme';
-
 interface LevelMeterProps {
   level: number;
   peakDb: number;
@@ -13,33 +10,30 @@ interface LevelMeterProps {
 const SEGMENTS = 24;
 
 export function LevelMeter({ level, peakDb, clipping, isLive }: LevelMeterProps) {
-  const theme = useTheme();
   const activeCount = isLive ? Math.round(Math.min(Math.max(level, 0), 1) * SEGMENTS) : 0;
 
   return (
     <View style={styles.container}>
       <View style={styles.headerRow}>
-        <ThemedText type="smallBold" themeColor="textSecondary">
-          INPUT LEVEL
-        </ThemedText>
+        <Text style={styles.label}>INPUT LEVEL</Text>
         <View style={styles.badges}>
           {isLive && clipping && (
             <View style={styles.clipBadge}>
               <Text style={styles.clipText}>LIMITER</Text>
             </View>
           )}
-          <ThemedText type="code" themeColor="textSecondary">
+          <Text style={styles.dbText}>
             {isLive ? `${Math.max(-60, Math.round(peakDb))} dB` : '-- dB'}
-          </ThemedText>
+          </Text>
         </View>
       </View>
 
-      <View style={[styles.barRow, { backgroundColor: theme.background }]}>
+      <View style={styles.barRow}>
         {Array.from({ length: SEGMENTS }).map((_, index) => {
           const isLit = index < activeCount;
           const ratio = (index + 1) / SEGMENTS;
           const litColor =
-            ratio > 0.85 ? '#EF4444' : ratio > 0.65 ? '#F59E0B' : '#22C55E';
+            ratio > 0.85 ? '#F43F5E' : ratio > 0.65 ? '#F59E0B' : '#A855F7';
 
           return (
             <View
@@ -47,7 +41,7 @@ export function LevelMeter({ level, peakDb, clipping, isLive }: LevelMeterProps)
               style={[
                 styles.segment,
                 {
-                  backgroundColor: isLit ? litColor : theme.backgroundSelected,
+                  backgroundColor: isLit ? litColor : 'rgba(255, 255, 255, 0.1)',
                 },
               ]}
             />
@@ -67,6 +61,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  label: {
+    color: 'rgba(255, 255, 255, 0.5)',
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+  },
   badges: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -84,6 +84,11 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.6,
   },
+  dbText: {
+    color: 'rgba(255, 255, 255, 0.65)',
+    fontSize: 12,
+    fontWeight: '600',
+  },
   barRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -91,6 +96,7 @@ const styles = StyleSheet.create({
     padding: 6,
     borderRadius: 10,
     height: 28,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
   },
   segment: {
     flex: 1,

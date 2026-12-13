@@ -4,6 +4,7 @@ import { AppState } from 'react-native';
 
 import { usePermissions } from '@/hooks/use-permissions';
 import MicPassthrough, {
+  isNativeModuleAvailable,
   type AudioCapabilities,
   type BufferPreset,
   type OutputDevice,
@@ -24,10 +25,13 @@ const DEFAULT_CAPABILITIES: AudioCapabilities = {
 };
 
 interface AudioStreamContextValue {
+  isNativeAvailable: boolean;
   status: PassthroughStatus;
   statusReason: string | null;
   errorMessage: string | null;
   gain: number;
+  muted: boolean;
+  elapsedSeconds: number;
   level: number;
   peakDb: number;
   clipping: boolean;
@@ -35,6 +39,8 @@ interface AudioStreamContextValue {
   devices: OutputDevice[];
   activeDevice: OutputDevice | null;
   selectedDeviceId: string;
+  hasBluetoothConnected: boolean;
+  hasExternalAudioConnected: boolean;
   capabilities: AudioCapabilities;
   latencyEstimateMs: number | null;
   noiseSuppression: boolean;
@@ -47,9 +53,10 @@ interface AudioStreamContextValue {
   permanentlyDenied: boolean;
   requestPermissions: () => Promise<boolean>;
   openSettings: () => Promise<void>;
-  start: () => Promise<void>;
+  openBluetoothSettings: () => Promise<boolean>;
+  start: () => Promise<boolean>;
   stop: () => Promise<void>;
-  toggle: () => Promise<void>;
+  toggleMute: () => void;
   setGain: (value: number) => void;
   setNoiseSuppression: (enabled: boolean) => void;
   setEchoCancellation: (enabled: boolean) => void;
@@ -57,7 +64,7 @@ interface AudioStreamContextValue {
   setBufferPreset: (preset: BufferPreset) => void;
   setKeepAwakeEnabled: (enabled: boolean) => void;
   selectOutputDevice: (deviceId: string) => Promise<void>;
-  refreshDevices: () => Promise<void>;
+  refreshDevices: () => Promise<OutputDevice[]>;
 }
 
 const AudioStreamContext = createContext<AudioStreamContextValue | null>(null);
@@ -76,6 +83,8 @@ export function AudioStreamProvider({ children }: { children: React.ReactNode })
   const [statusReason, setStatusReason] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [gain, setGainState] = useState<number>(1.2);
+  const [muted, setMuted] = useState<boolean>(false);
+  const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
   const [level, setLevel] = useState<number>(0);
   const [peakDb, setPeakDb] = useState<number>(-96);
   const [clipping, setClipping] = useState<boolean>(false);
@@ -93,6 +102,7 @@ export function AudioStreamProvider({ children }: { children: React.ReactNode })
   const [keepAwakeEnabled, setKeepAwakeEnabled] = useState<boolean>(true);
 
   const gainRef = useRef(gain);
+  const mutedRef = useRef(muted);
 
   const syncFromNative = useCallback(async () => {
     try {
@@ -149,12 +159,16 @@ export function AudioStreamProvider({ children }: { children: React.ReactNode })
       setStatusReason(ev.reason ?? null);
       if (ev.status === 'live') {
         setErrorMessage(null);
+        setElapsedSeconds(0);
       }
       if (ev.status !== 'live') {
         setLevel(0);
         setPeakDb(-96);
         setClipping(false);
         setFeedbackWarning(false);
+        setElapsedSeconds(0);
+        mutedRef.current = false;
+        setMuted(false);
       }
       MicPassthrough.getStatus()
         .then((s) => setLatencyEstimateMs(s.latencyEstimateMs))
@@ -201,7 +215,18 @@ export function AudioStreamProvider({ children }: { children: React.ReactNode })
     }
   }, [status, keepAwakeEnabled]);
 
-  const start = useCallback(async () => {
+  useEffect(() => {
+    if (status !== 'live') {
+      return;
+    }
+    const startedAt = Date.now();
+    const timer = setInterval(() => {
+      setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000));
+    }, 500);
+    return () => clearInterval(timer);
+  }, [status]);
+
+  const start = useCallback(async (): Promise<boolean> => {
     setErrorMessage(null);
     setStatusReason(null);
 
@@ -211,10 +236,12 @@ export function AudioStreamProvider({ children }: { children: React.ReactNode })
     }
     if (!micGranted) {
       setErrorMessage('Microphone permission is required before starting.');
-      return;
+      return false;
     }
 
     try {
+      mutedRef.current = false;
+      setMuted(false);
       await MicPassthrough.start({
         outputDeviceId: selectedDeviceId,
         gain: gainRef.current,
@@ -225,10 +252,12 @@ export function AudioStreamProvider({ children }: { children: React.ReactNode })
       });
       await refreshPermissions();
       await syncFromNative();
+      return true;
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to start microphone stream.';
       setErrorMessage(message);
       setStatus('error');
+      return false;
     }
   }, [
     bufferPreset,
@@ -250,25 +279,28 @@ export function AudioStreamProvider({ children }: { children: React.ReactNode })
       setLevel(0);
       setClipping(false);
       setFeedbackWarning(false);
+      mutedRef.current = false;
+      setMuted(false);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to stop microphone stream.';
       setErrorMessage(message);
     }
   }, []);
 
-  const toggle = useCallback(async () => {
-    if (status === 'live' || status === 'connecting') {
-      await stop();
-    } else {
-      await start();
-    }
-  }, [start, status, stop]);
+  const toggleMute = useCallback(() => {
+    const nextMuted = !mutedRef.current;
+    mutedRef.current = nextMuted;
+    setMuted(nextMuted);
+    MicPassthrough.setGain(nextMuted ? 0 : gainRef.current);
+  }, []);
 
   const setGain = useCallback((value: number) => {
     const clamped = Math.min(Math.max(value, 0), 4.0);
     gainRef.current = clamped;
     setGainState(clamped);
-    MicPassthrough.setGain(clamped);
+    if (!mutedRef.current) {
+      MicPassthrough.setGain(clamped);
+    }
   }, []);
 
   const setNoiseSuppression = useCallback((enabled: boolean) => {
@@ -290,10 +322,9 @@ export function AudioStreamProvider({ children }: { children: React.ReactNode })
     (preset: BufferPreset) => {
       setBufferPresetState(preset);
       if (status === 'live') {
-        // Restart cleanly with new buffer preset
         MicPassthrough.start({
           outputDeviceId: selectedDeviceId,
-          gain: gainRef.current,
+          gain: mutedRef.current ? 0 : gainRef.current,
           noiseSuppression,
           echoCancellation,
           highPassEnabled,
@@ -319,23 +350,47 @@ export function AudioStreamProvider({ children }: { children: React.ReactNode })
     }
   }, []);
 
-  const refreshDevices = useCallback(async () => {
+  const refreshDevices = useCallback(async (): Promise<OutputDevice[]> => {
     try {
       const list = await MicPassthrough.listOutputDevices();
       setDevices(list);
       setActiveDevice(list.find((d) => d.isActive) ?? list[0] ?? null);
+      return list;
     } catch {
-      // Ignore
+      return [];
     }
   }, []);
+
+  const openBluetoothSettings = useCallback(async () => {
+    if (typeof MicPassthrough.openBluetoothSettings === 'function') {
+      return await MicPassthrough.openBluetoothSettings();
+    }
+    return false;
+  }, []);
+
+  const hasBluetoothConnected =
+    devices.some((d) => d.isBluetooth) || Boolean(activeDevice?.isBluetooth);
+
+  const hasExternalAudioConnected =
+    hasBluetoothConnected ||
+    devices.some((d) => d.type === 'wired' || d.type === 'usb' || d.type === 'airplay') ||
+    Boolean(
+      activeDevice &&
+        (activeDevice.type === 'wired' ||
+          activeDevice.type === 'usb' ||
+          activeDevice.type === 'airplay')
+    );
 
   return (
     <AudioStreamContext.Provider
       value={{
+        isNativeAvailable: isNativeModuleAvailable,
         status,
         statusReason,
         errorMessage,
         gain,
+        muted,
+        elapsedSeconds: status === 'live' ? elapsedSeconds : 0,
         level,
         peakDb,
         clipping,
@@ -343,6 +398,8 @@ export function AudioStreamProvider({ children }: { children: React.ReactNode })
         devices,
         activeDevice,
         selectedDeviceId,
+        hasBluetoothConnected,
+        hasExternalAudioConnected,
         capabilities,
         latencyEstimateMs,
         noiseSuppression,
@@ -355,9 +412,10 @@ export function AudioStreamProvider({ children }: { children: React.ReactNode })
         permanentlyDenied,
         requestPermissions: requestAll,
         openSettings,
+        openBluetoothSettings,
         start,
         stop,
-        toggle,
+        toggleMute,
         setGain,
         setNoiseSuppression,
         setEchoCancellation,

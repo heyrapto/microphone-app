@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import { SymbolView } from 'expo-symbols';
 import { useEffect } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -14,35 +14,51 @@ import type { PassthroughStatus } from '@/native/MicPassthrough';
 interface MicButtonProps {
   status: PassthroughStatus;
   level: number;
+  isMuted?: boolean;
   disabled?: boolean;
   onPress: () => void;
 }
 
-export function MicButton({ status, level, disabled = false, onPress }: MicButtonProps) {
+export function MicButton({
+  status,
+  level,
+  isMuted = false,
+  disabled = false,
+  onPress,
+}: MicButtonProps) {
   const isLive = status === 'live';
   const isConnecting = status === 'connecting';
 
-  const pulseScale = useSharedValue(1);
-  const pulseOpacity = useSharedValue(0);
+  const outerScale = useSharedValue(1);
+  const midScale = useSharedValue(1);
+  const ringOpacity = useSharedValue(0.2);
 
   useEffect(() => {
-    if (isLive) {
-      const targetScale = 1.08 + Math.min(level, 1) * 0.28;
-      pulseScale.value = withSpring(targetScale, { damping: 14, stiffness: 220 });
-      pulseOpacity.value = withTiming(0.24 + Math.min(level, 1) * 0.35, { duration: 70 });
+    if (isLive && !isMuted) {
+      const clamped = Math.min(Math.max(level, 0), 1);
+      outerScale.value = withSpring(1.18 + clamped * 0.42, { damping: 14, stiffness: 200 });
+      midScale.value = withSpring(1.08 + clamped * 0.24, { damping: 16, stiffness: 220 });
+      ringOpacity.value = withTiming(0.28 + clamped * 0.35, { duration: 75 });
+    } else if (isLive && isMuted) {
+      outerScale.value = withTiming(1.08, { duration: 200 });
+      midScale.value = withTiming(1.04, { duration: 200 });
+      ringOpacity.value = withTiming(0.16, { duration: 200 });
     } else {
-      pulseScale.value = withTiming(1, { duration: 180 });
-      pulseOpacity.value = withTiming(0, { duration: 180 });
+      outerScale.value = withTiming(1.04, { duration: 260 });
+      midScale.value = withTiming(1.0, { duration: 260 });
+      ringOpacity.value = withTiming(0.14, { duration: 260 });
     }
-  }, [isLive, level, pulseOpacity, pulseScale]);
+  }, [isLive, isMuted, level, midScale, outerScale, ringOpacity]);
 
-  const pulseStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: pulseScale.value }],
-    opacity: pulseOpacity.value,
+  const outerRingStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: outerScale.value }],
+    opacity: ringOpacity.value * 0.65,
   }));
 
-  const bgColor = isLive ? '#DC2626' : isConnecting ? '#D97706' : '#16A34A';
-  const ringColor = isLive ? '#EF4444' : '#22C55E';
+  const midRingStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: midScale.value }],
+    opacity: ringOpacity.value,
+  }));
 
   const handlePress = () => {
     if (Platform.OS !== 'web') {
@@ -53,36 +69,68 @@ export function MicButton({ status, level, disabled = false, onPress }: MicButto
     onPress();
   };
 
+  const orbGradient =
+    isLive && isMuted
+      ? [
+          {
+            type: 'linear-gradient' as const,
+            direction: '135deg',
+            colorStops: [
+              { color: '#475569', positions: ['0%'] },
+              { color: '#1E293B', positions: ['100%'] },
+            ],
+          },
+        ]
+      : isLive || isConnecting
+        ? [
+            {
+              type: 'linear-gradient' as const,
+              direction: '135deg',
+              colorStops: [
+                { color: '#818CF8', positions: ['0%'] },
+                { color: '#C026D3', positions: ['45%'] },
+                { color: '#FB7185', positions: ['100%'] },
+              ],
+            },
+          ]
+        : [
+            {
+              type: 'linear-gradient' as const,
+              direction: '135deg',
+              colorStops: [
+                { color: '#60A5FA', positions: ['0%'] },
+                { color: '#8B5CF6', positions: ['48%'] },
+                { color: '#EC4899', positions: ['100%'] },
+              ],
+            },
+          ];
+
   return (
     <View style={styles.wrapper}>
-      <Animated.View
-        pointerEvents="none"
-        style={[styles.pulseRing, { backgroundColor: ringColor }, pulseStyle]}
-      />
+      <Animated.View pointerEvents="none" style={[styles.haloOuter, outerRingStyle]} />
+      <Animated.View pointerEvents="none" style={[styles.haloMid, midRingStyle]} />
+
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={isLive ? 'Stop microphone streaming' : 'Start microphone streaming'}
+        accessibilityLabel={isLive ? 'Stop live microphone' : 'Start live microphone'}
         accessibilityState={{ busy: isConnecting, disabled }}
         disabled={disabled}
         onPress={handlePress}
         style={({ pressed }) => [
-          styles.button,
-          { backgroundColor: bgColor },
+          styles.orbPressable,
+          { backgroundImage: orbGradient },
           pressed && styles.pressed,
           disabled && styles.disabled,
         ]}>
         <SymbolView
           name={
-            isLive
-              ? { ios: 'stop.fill', android: 'stop', web: 'stop' }
+            isLive && isMuted
+              ? { ios: 'mic.slash.fill', android: 'mic_off', web: 'mic_off' }
               : { ios: 'mic.fill', android: 'mic', web: 'mic' }
           }
-          size={44}
+          size={34}
           tintColor="#FFFFFF"
         />
-        <Text style={styles.buttonLabel}>
-          {isConnecting ? 'CONNECTING' : isLive ? 'TAP TO STOP' : 'TAP TO SPEAK'}
-        </Text>
       </Pressable>
     </View>
   );
@@ -90,42 +138,45 @@ export function MicButton({ status, level, disabled = false, onPress }: MicButto
 
 const styles = StyleSheet.create({
   wrapper: {
+    width: 148,
+    height: 148,
     alignItems: 'center',
     justifyContent: 'center',
-    height: 204,
-    width: 204,
-    alignSelf: 'center',
   },
-  pulseRing: {
+  haloOuter: {
     position: 'absolute',
-    width: 172,
-    height: 172,
-    borderRadius: 86,
+    width: 124,
+    height: 124,
+    borderRadius: 62,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.35)',
+    backgroundColor: 'rgba(244, 63, 94, 0.16)',
   },
-  button: {
-    width: 168,
-    height: 168,
-    borderRadius: 84,
+  haloMid: {
+    position: 'absolute',
+    width: 106,
+    height: 106,
+    borderRadius: 53,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.42)',
+    backgroundColor: 'rgba(192, 38, 211, 0.22)',
+  },
+  orbPressable: {
+    width: 92,
+    height: 92,
+    borderRadius: 46,
+    backgroundColor: '#7C3AED',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.42)',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 10,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.28,
-    shadowRadius: 16,
-    elevation: 8,
+    boxShadow: '0px 8px 24px rgba(236, 72, 153, 0.5)',
+    elevation: 10,
   },
   pressed: {
-    transform: [{ scale: 0.96 }],
-    opacity: 0.92,
+    transform: [{ scale: 0.94 }],
   },
   disabled: {
-    opacity: 0.5,
-  },
-  buttonLabel: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '800',
-    letterSpacing: 1.1,
+    opacity: 0.45,
   },
 });

@@ -1,9 +1,6 @@
 import { SymbolView } from 'expo-symbols';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { useTheme } from '@/hooks/use-theme';
 import { RoutePickerView, type OutputDevice } from '@/native/MicPassthrough';
 
 interface OutputSelectorProps {
@@ -44,25 +41,19 @@ export function OutputSelector({
   onSelectDevice,
   onRefresh,
 }: OutputSelectorProps) {
-  const theme = useTheme();
-
   if (Platform.OS === 'ios') {
     const isUsingPhoneSpeaker = activeDevice?.type === 'speaker';
 
     return (
-      <ThemedView type="backgroundElement" style={styles.card}>
+      <View style={styles.card}>
         <View style={styles.cardHeader}>
-          <ThemedText type="smallBold" themeColor="textSecondary">
-            OUTPUT SPEAKER
-          </ThemedText>
+          <Text style={styles.sectionLabel}>OUTPUT SPEAKER</Text>
           <Pressable onPress={onRefresh} hitSlop={8}>
-            <ThemedText type="small" style={styles.refreshLink}>
-              Refresh
-            </ThemedText>
+            <Text style={styles.refreshLink}>Refresh</Text>
           </Pressable>
         </View>
 
-        <View style={[styles.iosRouteBox, { backgroundColor: theme.background }]}>
+        <View style={styles.iosRouteBox}>
           <View style={styles.rowLeft}>
             <SymbolView
               name={
@@ -71,22 +62,22 @@ export function OutputSelector({
                   : { ios: 'hifispeaker.fill', android: 'speaker' }
               }
               size={22}
-              tintColor={activeDevice?.isBluetooth ? '#3B82F6' : theme.text}
+              tintColor={activeDevice?.isBluetooth ? '#A855F7' : '#FFFFFF'}
             />
             <View style={styles.deviceTextCol}>
-              <ThemedText type="default" numberOfLines={1}>
+              <Text style={styles.deviceTitle} numberOfLines={1}>
                 {activeDevice?.name ?? 'System Default Output'}
-              </ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
+              </Text>
+              <Text style={styles.deviceSub}>
                 {activeDevice ? formatDeviceType(activeDevice.type) : 'Tap picker to select Bluetooth'}
-              </ThemedText>
+              </Text>
             </View>
           </View>
           <View style={styles.routePickerWrap}>
             <RoutePickerView
               style={styles.routePicker}
-              tintColor={theme.text}
-              activeTintColor="#3B82F6"
+              tintColor="#FFFFFF"
+              activeTintColor="#A855F7"
             />
           </View>
         </View>
@@ -96,53 +87,33 @@ export function OutputSelector({
             onPress={() => onSelectDevice('auto')}
             style={[
               styles.quickPill,
-              {
-                backgroundColor: !isUsingPhoneSpeaker ? '#2563EB' : theme.backgroundSelected,
-              },
+              !isUsingPhoneSpeaker && styles.quickPillActive,
             ]}>
-            <Text
-              style={[
-                styles.quickPillText,
-                { color: !isUsingPhoneSpeaker ? '#FFFFFF' : theme.text },
-              ]}>
-              Bluetooth / Auto
-            </Text>
+            <Text style={styles.quickPillText}>Bluetooth / Auto</Text>
           </Pressable>
           <Pressable
             onPress={() => onSelectDevice('speaker')}
             style={[
               styles.quickPill,
-              {
-                backgroundColor: isUsingPhoneSpeaker ? '#2563EB' : theme.backgroundSelected,
-              },
+              isUsingPhoneSpeaker && styles.quickPillActive,
             ]}>
-            <Text
-              style={[
-                styles.quickPillText,
-                { color: isUsingPhoneSpeaker ? '#FFFFFF' : theme.text },
-              ]}>
-              Phone Speaker
-            </Text>
+            <Text style={styles.quickPillText}>Phone Speaker</Text>
           </Pressable>
         </View>
 
-        <ThemedText type="small" themeColor="textSecondary" style={styles.iosHint}>
+        <Text style={styles.iosHint}>
           Tap the AirPlay/Bluetooth icon above to connect or switch Bluetooth speakers.
-        </ThemedText>
-      </ThemedView>
+        </Text>
+      </View>
     );
   }
 
   return (
-    <ThemedView type="backgroundElement" style={styles.card}>
+    <View style={styles.card}>
       <View style={styles.cardHeader}>
-        <ThemedText type="smallBold" themeColor="textSecondary">
-          OUTPUT SPEAKER
-        </ThemedText>
+        <Text style={styles.sectionLabel}>OUTPUT SPEAKER</Text>
         <Pressable onPress={onRefresh} hitSlop={8}>
-          <ThemedText type="small" style={styles.refreshLink}>
-            Refresh
-          </ThemedText>
+          <Text style={styles.refreshLink}>Refresh</Text>
         </Pressable>
       </View>
 
@@ -151,28 +122,22 @@ export function OutputSelector({
           onPress={() => onSelectDevice('auto')}
           style={[
             styles.deviceRow,
-            {
-              backgroundColor:
-                selectedDeviceId === 'auto' ? theme.backgroundSelected : theme.background,
-              borderColor: selectedDeviceId === 'auto' ? '#3B82F6' : 'transparent',
-            },
+            selectedDeviceId === 'auto' && styles.deviceRowSelected,
           ]}>
           <View style={styles.rowLeft}>
             <SymbolView
               name={{ ios: 'sparkles', android: 'bluetooth_connected', web: 'bluetooth' }}
               size={20}
-              tintColor={selectedDeviceId === 'auto' ? '#3B82F6' : theme.textSecondary}
+              tintColor={selectedDeviceId === 'auto' ? '#C084FC' : 'rgba(255,255,255,0.6)'}
             />
             <View style={styles.deviceTextCol}>
-              <ThemedText type="default">Auto (Prefer Bluetooth)</ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
+              <Text style={styles.deviceTitle}>Auto (Prefer Bluetooth)</Text>
+              <Text style={styles.deviceSub}>
                 {activeDevice ? `Active: ${activeDevice.name}` : 'Selects connected speaker'}
-              </ThemedText>
+              </Text>
             </View>
           </View>
-          {selectedDeviceId === 'auto' && (
-            <View style={styles.activeDot} />
-          )}
+          {selectedDeviceId === 'auto' && <View style={styles.activeDot} />}
         </Pressable>
 
         {devices.map((device) => {
@@ -184,13 +149,7 @@ export function OutputSelector({
             <Pressable
               key={device.id}
               onPress={() => onSelectDevice(device.id)}
-              style={[
-                styles.deviceRow,
-                {
-                  backgroundColor: isSelected ? theme.backgroundSelected : theme.background,
-                  borderColor: isSelected ? '#3B82F6' : 'transparent',
-                },
-              ]}>
+              style={[styles.deviceRow, isSelected && styles.deviceRowSelected]}>
               <View style={styles.rowLeft}>
                 <SymbolView
                   name={
@@ -201,16 +160,16 @@ export function OutputSelector({
                         : { ios: 'speaker.wave.2.fill', android: 'volume_up', web: 'speaker' }
                   }
                   size={20}
-                  tintColor={device.isBluetooth ? '#3B82F6' : theme.textSecondary}
+                  tintColor={device.isBluetooth ? '#C084FC' : 'rgba(255,255,255,0.6)'}
                 />
                 <View style={styles.deviceTextCol}>
-                  <ThemedText type="default" numberOfLines={1}>
+                  <Text style={styles.deviceTitle} numberOfLines={1}>
                     {device.name}
-                  </ThemedText>
-                  <ThemedText type="small" themeColor="textSecondary">
+                  </Text>
+                  <Text style={styles.deviceSub}>
                     {formatDeviceType(device.type)}
                     {device.isActive ? ' • Active' : ''}
-                  </ThemedText>
+                  </Text>
                 </View>
               </View>
               {isSelected && <View style={styles.activeDot} />}
@@ -219,19 +178,22 @@ export function OutputSelector({
         })}
 
         {devices.length === 0 && (
-          <ThemedText type="small" themeColor="textSecondary">
+          <Text style={styles.iosHint}>
             No audio output devices found. Pair a Bluetooth speaker in system settings, then tap
             Refresh.
-          </ThemedText>
+          </Text>
         )}
       </View>
-    </ThemedView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 18,
+    backgroundColor: '#13131C',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
     padding: 16,
     gap: 12,
   },
@@ -240,8 +202,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  sectionLabel: {
+    color: 'rgba(255, 255, 255, 0.5)',
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+  },
   refreshLink: {
-    color: '#3B82F6',
+    color: '#C084FC',
+    fontSize: 13,
     fontWeight: '600',
   },
   deviceList: {
@@ -253,8 +222,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 12,
     paddingVertical: 11,
-    borderRadius: 12,
-    borderWidth: 1.5,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  deviceRowSelected: {
+    backgroundColor: 'rgba(147, 51, 234, 0.22)',
+    borderColor: '#A855F7',
   },
   rowLeft: {
     flexDirection: 'row',
@@ -266,11 +241,20 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 2,
   },
+  deviceTitle: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '500',
+  },
+  deviceSub: {
+    color: 'rgba(255, 255, 255, 0.55)',
+    fontSize: 12,
+  },
   activeDot: {
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: '#3B82F6',
+    backgroundColor: '#A855F7',
     marginLeft: 8,
   },
   iosRouteBox: {
@@ -279,7 +263,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 12,
     paddingVertical: 12,
-    borderRadius: 12,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
   },
   routePickerWrap: {
     width: 44,
@@ -298,14 +283,23 @@ const styles = StyleSheet.create({
   quickPill: {
     flex: 1,
     paddingVertical: 10,
-    borderRadius: 10,
+    borderRadius: 12,
     alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  quickPillActive: {
+    backgroundColor: 'rgba(147, 51, 234, 0.3)',
+    borderColor: '#A855F7',
   },
   quickPillText: {
-    fontSize: 14,
+    color: '#FFFFFF',
+    fontSize: 13,
     fontWeight: '600',
   },
   iosHint: {
+    color: 'rgba(255, 255, 255, 0.5)',
     fontSize: 12,
     lineHeight: 16,
   },
