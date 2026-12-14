@@ -61,7 +61,7 @@ export default function MicStageScreen() {
     if (!isNativeAvailable) {
       Alert.alert(
         'Development Build Required',
-        'Expo Go only bundles standard Expo modules and cannot load custom Swift/Kotlin Bluetooth audio.\n\nBuild the development client on your iPhone with:\n• npx expo run:ios --device\n• or npx eas-cli@latest build --profile development --platform ios'
+        'Expo Go does not include custom Swift/Kotlin Bluetooth audio.\n\nInstall the development build on your iPhone with:\n• npx expo run:ios --device\n• or npx eas-cli@latest build --profile development --platform ios'
       );
       return;
     }
@@ -71,7 +71,6 @@ export default function MicStageScreen() {
       return;
     }
 
-    // 1. Ensure microphone permission first
     if (!hasMicrophonePermission) {
       if (permanentlyDenied) {
         setShowPermissionModal(true);
@@ -84,7 +83,6 @@ export default function MicStageScreen() {
       }
     }
 
-    // 2. Refresh devices and check if Bluetooth / external speaker is connected
     const latestDevices = await refreshDevices();
     const externalReady =
       hasExternalAudioConnected ||
@@ -97,7 +95,6 @@ export default function MicStageScreen() {
       return;
     }
 
-    // 3. Bluetooth already connected -> start immediately
     await start();
   };
 
@@ -123,16 +120,16 @@ export default function MicStageScreen() {
   };
 
   const alertText = !isNativeAvailable
-    ? 'Expo Go preview only — build the Development Client (npx expo run:ios --device or EAS Build) for live Bluetooth mic audio.'
+    ? 'Expo Go preview — build Dev Client for live Bluetooth audio'
     : feedbackWarning
       ? 'Feedback risk — lower gain or move away from speaker'
       : errorMessage ?? statusReason;
 
   const speakerLabel = hasBluetoothConnected
-    ? activeDevice?.name ?? 'Bluetooth Connected'
+    ? activeDevice?.name ?? 'Bluetooth'
     : activeDevice?.type === 'wired' || activeDevice?.type === 'usb'
       ? activeDevice.name
-      : 'Connect Speaker';
+      : 'No Speaker';
 
   return (
     <View style={styles.root}>
@@ -142,15 +139,15 @@ export default function MicStageScreen() {
         style={[
           styles.safeContainer,
           {
-            paddingTop: insets.top + 12,
-            paddingBottom: Math.max(insets.bottom, 16) + 18,
+            paddingTop: insets.top + 10,
+            paddingBottom: Math.max(insets.bottom, 14) + 12,
           },
         ]}>
-        {/* Minimal Top Bar */}
+        {/* Top Floating Glass Controls */}
         <View style={styles.topBar}>
           <Pressable
             onPress={() => setShowBluetoothModal(true)}
-            style={({ pressed }) => [styles.outputPill, pressed && styles.pressed]}>
+            style={({ pressed }) => [styles.glassPill, pressed && styles.pressed]}>
             <View
               style={[
                 styles.btDot,
@@ -169,10 +166,10 @@ export default function MicStageScreen() {
                 android: 'bluetooth_audio',
                 web: 'bluetooth',
               }}
-              size={15}
+              size={14}
               tintColor="#FFFFFF"
             />
-            <Text style={styles.outputPillText} numberOfLines={1}>
+            <Text style={styles.glassPillText} numberOfLines={1}>
               {speakerLabel}
             </Text>
           </Pressable>
@@ -181,46 +178,35 @@ export default function MicStageScreen() {
             accessibilityRole="button"
             accessibilityLabel="Open settings"
             onPress={() => router.push('/settings')}
-            style={({ pressed }) => [styles.circleBtn, pressed && styles.pressed]}>
+            style={({ pressed }) => [styles.glassCircle, pressed && styles.pressed]}>
             <SymbolView
               name={{ ios: 'ellipsis', android: 'more_vert', web: 'settings' }}
-              size={20}
+              size={19}
               tintColor="#FFFFFF"
             />
           </Pressable>
         </View>
 
-        {/* Center Stage: Reactive Waveform + Timer */}
+        {/* Center Stage: Flowing Ribbon Mesh + Minimal Timer */}
         <View style={styles.centerStage}>
           <VoiceWaveform isLive={isLive} isMuted={muted} level={level} />
 
-          <View style={styles.statusBlock}>
+          <View style={styles.timerBlock}>
             <Text style={styles.timerText}>
               {isLive ? formatTimer(elapsedSeconds) : isConnecting ? '••:••' : '00:00'}
             </Text>
 
-            <Text style={styles.statusSubtitle} numberOfLines={1}>
+            <Text style={styles.subtitleText} numberOfLines={1}>
               {isLive
                 ? muted
-                  ? 'Muted — tap mic icon to resume'
-                  : `Live on ${activeDevice?.name ?? 'Speaker'}`
+                  ? 'Muted'
+                  : activeDevice?.name ?? 'Live'
                 : isConnecting
-                  ? 'Connecting audio stream...'
+                  ? 'Connecting...'
                   : hasBluetoothConnected
-                    ? `Ready • ${activeDevice?.name ?? 'Bluetooth'}`
-                    : 'Tap mic to start'}
+                    ? activeDevice?.name ?? 'Ready'
+                    : 'Tap mic to speak'}
             </Text>
-
-            <Pressable
-              onPress={() => setShowGainSheet(true)}
-              style={({ pressed }) => [styles.gainPill, pressed && styles.pressed]}>
-              <SymbolView
-                name={{ ios: 'speaker.wave.2.fill', android: 'volume_up', web: 'volume_up' }}
-                size={13}
-                tintColor="rgba(255, 255, 255, 0.78)"
-              />
-              <Text style={styles.gainPillText}>Gain {gain.toFixed(1)}x</Text>
-            </Pressable>
 
             {alertText && (
               <View style={styles.alertPill}>
@@ -230,7 +216,7 @@ export default function MicStageScreen() {
                     android: 'warning',
                     web: 'warning',
                   }}
-                  size={13}
+                  size={12}
                   tintColor="#FCA5A5"
                 />
                 <Text style={styles.alertPillText} numberOfLines={2}>
@@ -241,7 +227,7 @@ export default function MicStageScreen() {
           </View>
         </View>
 
-        {/* Bottom Dock */}
+        {/* Bottom 3-Action Dock */}
         <View style={styles.bottomDock}>
           {isLive ? (
             <Pressable
@@ -259,7 +245,7 @@ export default function MicStageScreen() {
                     ? { ios: 'mic.fill', android: 'mic', web: 'mic' }
                     : { ios: 'pause.fill', android: 'pause', web: 'pause' }
                 }
-                size={21}
+                size={20}
                 tintColor="#FFFFFF"
               />
             </Pressable>
@@ -271,7 +257,7 @@ export default function MicStageScreen() {
               style={({ pressed }) => [styles.dockCircleBtn, pressed && styles.pressed]}>
               <SymbolView
                 name={{ ios: 'slider.horizontal.3', android: 'tune', web: 'tune' }}
-                size={21}
+                size={20}
                 tintColor="#FFFFFF"
               />
             </Pressable>
@@ -293,14 +279,14 @@ export default function MicStageScreen() {
               style={({ pressed }) => [styles.dockCircleBtn, pressed && styles.pressed]}>
               <SymbolView
                 name={{ ios: 'xmark', android: 'close', web: 'close' }}
-                size={20}
+                size={19}
                 tintColor="#FFFFFF"
               />
             </Pressable>
           ) : (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Output speaker"
+              accessibilityLabel="Bluetooth speaker"
               onPress={() => setShowBluetoothModal(true)}
               style={({ pressed }) => [styles.dockCircleBtn, pressed && styles.pressed]}>
               <SymbolView
@@ -309,7 +295,7 @@ export default function MicStageScreen() {
                   android: 'bluetooth_audio',
                   web: 'bluetooth',
                 }}
-                size={21}
+                size={20}
                 tintColor="#FFFFFF"
               />
             </Pressable>
@@ -355,49 +341,69 @@ export default function MicStageScreen() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: '#05050A',
+    backgroundColor: '#040407',
   },
   safeContainer: {
     flex: 1,
-    paddingHorizontal: 22,
     justifyContent: 'space-between',
   },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingHorizontal: 20,
     gap: 12,
   },
-  outputPill: {
+  glassPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    maxWidth: '75%',
+    maxWidth: '72%',
     paddingHorizontal: 14,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    backgroundImage: [
+      {
+        type: 'linear-gradient',
+        direction: '180deg',
+        colorStops: [
+          { color: 'rgba(255, 255, 255, 0.14)', positions: ['0%'] },
+          { color: 'rgba(255, 255, 255, 0.03)', positions: ['100%'] },
+        ],
+      },
+    ],
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
+    borderColor: 'rgba(255, 255, 255, 0.15)',
   },
   btDot: {
     width: 7,
     height: 7,
     borderRadius: 3.5,
   },
-  outputPillText: {
-    color: '#FFFFFF',
+  glassPillText: {
+    color: 'rgba(255, 255, 255, 0.92)',
     fontSize: 13,
     fontWeight: '600',
     flexShrink: 1,
   },
-  circleBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  glassCircle: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    backgroundImage: [
+      {
+        type: 'linear-gradient',
+        direction: '180deg',
+        colorStops: [
+          { color: 'rgba(255, 255, 255, 0.14)', positions: ['0%'] },
+          { color: 'rgba(255, 255, 255, 0.03)', positions: ['100%'] },
+        ],
+      },
+    ],
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
+    borderColor: 'rgba(255, 255, 255, 0.15)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -405,58 +411,43 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    gap: 20,
+    gap: 24,
+    marginTop: -24,
   },
-  statusBlock: {
+  timerBlock: {
     alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 16,
+    gap: 8,
+    paddingHorizontal: 24,
   },
   timerText: {
-    color: 'rgba(255, 255, 255, 0.92)',
-    fontSize: 34,
+    color: 'rgba(255, 255, 255, 0.9)',
+    fontSize: 30,
     fontWeight: '300',
     letterSpacing: 1.5,
     fontVariant: ['tabular-nums'],
   },
-  statusSubtitle: {
-    color: 'rgba(255, 255, 255, 0.58)',
-    fontSize: 14,
+  subtitleText: {
+    color: 'rgba(255, 255, 255, 0.48)',
+    fontSize: 13,
     fontWeight: '500',
-  },
-  gainPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 4,
-    paddingHorizontal: 13,
-    paddingVertical: 7,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255, 255, 255, 0.07)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
-  },
-  gainPillText: {
-    color: 'rgba(255, 255, 255, 0.8)',
-    fontSize: 12,
-    fontWeight: '600',
+    letterSpacing: 0.3,
   },
   alertPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
-    marginTop: 4,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 14,
-    backgroundColor: 'rgba(239, 68, 68, 0.16)',
+    gap: 6,
+    marginTop: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(0, 0, 0, 0.38)',
     borderWidth: 1,
-    borderColor: 'rgba(248, 113, 113, 0.35)',
+    borderColor: 'rgba(248, 113, 113, 0.3)',
     maxWidth: 320,
   },
   alertPillText: {
     color: '#FECACA',
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '500',
     flexShrink: 1,
     textAlign: 'center',
@@ -465,21 +456,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 8,
+    paddingHorizontal: 24,
   },
   dockCircleBtn: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
     backgroundColor: 'rgba(255, 255, 255, 0.1)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
+    borderColor: 'rgba(255, 255, 255, 0.28)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   dockCircleActive: {
-    backgroundColor: 'rgba(239, 68, 68, 0.28)',
-    borderColor: 'rgba(248, 113, 113, 0.5)',
+    backgroundColor: 'rgba(239, 68, 68, 0.32)',
+    borderColor: 'rgba(255, 255, 255, 0.5)',
   },
   pressed: {
     opacity: 0.72,
